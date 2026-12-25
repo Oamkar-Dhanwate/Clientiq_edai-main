@@ -88,7 +88,7 @@ docker compose run --rm tidb-init
 docker compose up --build -d clientiq-api
 ```
 
-Load the synthetic demo records and, if Pinecone is configured, index the communications and contract documents:
+Load the synthetic demo records and, if Pinecone is configured, index the communications and contract documents. Indexing updates both Pinecone and the local BM25 corpus used for lexical retrieval:
 
 ```bash
 docker compose exec clientiq-api python -m data_generation.seed_all
@@ -104,7 +104,7 @@ docker compose logs -f clientiq-api
 docker compose down
 ```
 
-The database data is stored in the `tidb-data` Docker volume. To remove the containers and database volume, use `docker compose down -v`.
+The database data is stored in the `tidb-data` Docker volume, and the BM25 corpus is stored in `clientiq-lexical`. To remove the containers and data volumes, use `docker compose down -v`.
 
 ## Run the backend locally
 
@@ -125,7 +125,7 @@ python -m data_generation.embed_and_index
 uvicorn backend.api.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The indexing step requires a configured Pinecone account and API key. If you are only setting up the database and interface, you can skip it; document retrieval will not have indexed content until indexing succeeds.
+The indexing step requires a configured Pinecone account and API key. It creates the local BM25 file at `data/lexical/lexical_index.json` as well as the Pinecone vectors. If you are only setting up the database and interface, you can skip it; document retrieval will not have indexed content until indexing succeeds.
 
 ## Demo accounts
 

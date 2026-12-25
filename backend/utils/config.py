@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     chunk_size: int = 512
     chunk_overlap: int = 64
     top_k_results: int = 5
+    lexical_index_path: str = "data/lexical/lexical_index.json"
 
     # -- Logging --------------------------------------------------------------
     log_level: str = "INFO"

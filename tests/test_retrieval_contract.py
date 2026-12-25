@@ -129,10 +129,21 @@ def test_hybrid_retrieval_uses_keyword_match_to_rescue_low_dense_score(monkeypat
             "score": 0.25,
         },
     ]
+    class StubLexicalStore:
+        def search(self, **_kwargs):
+            return [{
+                "chunk_id": "keyword",
+                "source": "Meeting",
+                "source_type": "meeting",
+                "company_id": "company-1",
+                "text": "API integration failure and API outage were documented.",
+                "score": 2.0,
+            }]
+
     monkeypatch.setattr(hybrid_retriever.embedder, "embed", lambda _query: [0.1])
     monkeypatch.setattr(hybrid_retriever.pinecone_store, "query", lambda **_kwargs: results)
 
-    chunks = hybrid_retriever.HybridRetriever().retrieve("API failure", top_k=1)
+    chunks = hybrid_retriever.HybridRetriever(StubLexicalStore()).retrieve("API failure", top_k=1)
 
     assert [chunk["chunk_id"] for chunk in chunks] == ["keyword"]
     assert hasattr(hybrid_retriever.HybridRetriever, "retrieve_by_company")
@@ -156,19 +167,30 @@ def test_hybrid_retrieval_filters_candidates_to_the_requested_day(monkeypatch):
         },
     ]
     query_args = {}
+    lexical_args = {}
+
+    class StubLexicalStore:
+        def search(self, **kwargs):
+            lexical_args.update(kwargs)
+            return []
+
     monkeypatch.setattr(hybrid_retriever.embedder, "embed", lambda _query: [0.1])
 
     def fake_query(**kwargs):
         query_args.update(kwargs)
+        if kwargs.get("metadata_filter") == {"occurred_date": {"$eq": "2026-04-13"}}:
+            return [result for result in results if result["occurred_at"].startswith("2026-04-13")]
         return results
 
     monkeypatch.setattr(hybrid_retriever.pinecone_store, "query", fake_query)
 
-    chunks = hybrid_retriever.HybridRetriever().retrieve(
+    chunks = hybrid_retriever.HybridRetriever(StubLexicalStore()).retrieve(
         "meeting notes",
         top_k=1,
         occurred_on="2026-04-13",
     )
 
     assert [chunk["chunk_id"] for chunk in chunks] == ["right-day"]
-    assert query_args["top_k"] == 100
+    assert query_args["top_k"] == 50
+    assert query_args["metadata_filter"] == {"occurred_date": {"$eq": "2026-04-13"}}
+    assert lexical_args["metadata_filter"] == query_args["metadata_filter"]

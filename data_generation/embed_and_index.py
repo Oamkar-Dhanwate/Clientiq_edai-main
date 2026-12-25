@@ -9,6 +9,7 @@ from backend.database.connection import get_db_session
 from backend.database.models import Company, Contract, Email, Meeting, CallTranscript, SupportTicket
 from backend.rag.chunker import chunker
 from backend.rag.embedder import embedder
+from backend.rag.lexical_store import lexical_store
 from backend.rag.pinecone_store import pinecone_store
 from backend.utils.config import settings
 from backend.utils.logger import logger
@@ -34,6 +35,8 @@ def _document(source_type: str, record: Any, company_name: str, title: str,
         "title": str(title or source_type.title())[:200],
         "occurred_at": occurred,
     }
+    if occurred:
+        metadata["occurred_date"] = occurred[:10]
     if isinstance(year, int):
         metadata["fiscal_year"] = year
     metadata.update({key: value for key, value in (attributes or {}).items() if value is not None})
@@ -126,6 +129,7 @@ def _chunk_embed_upsert(documents: List[Dict], label: str) -> int:
         raise RuntimeError(f"Embedding count mismatch for {label}: {len(embeddings)} != {len(chunks)}")
 
     vectors = []
+    lexical_documents = []
     for chunk, vector in zip(chunks, embeddings):
         # Keep only Pinecone filter fields and a bounded content field; avoid nested
         # metadata and null values, which are awkward to filter and inflate records.
@@ -138,8 +142,24 @@ def _chunk_embed_upsert(documents: List[Dict], label: str) -> int:
             **chunk.metadata,
         }
         vectors.append({"id": chunk.chunk_id, "values": vector, "metadata": metadata})
+        lexical_documents.append({
+            "chunk_id": chunk.chunk_id,
+            "text": chunk.text[:1500],
+            "source": chunk.source[:200],
+            "source_type": chunk.source_type,
+            "source_id": chunk.source_id,
+            "company_id": chunk.company_id,
+            "company_name": metadata.get("company_name", ""),
+            "occurred_at": metadata.get("occurred_at", ""),
+            "metadata": metadata,
+        })
 
-    return pinecone_store.upsert(vectors, batch_size=settings.pinecone_upsert_batch_size)
+    upserted = pinecone_store.upsert(
+        vectors,
+        batch_size=settings.pinecone_upsert_batch_size,
+    )
+    lexical_store.upsert(lexical_documents)
+    return upserted
 
 
 async def main():
